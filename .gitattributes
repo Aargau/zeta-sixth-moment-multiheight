@@ -1,0 +1,2 @@
+# Preserve exact raw bytes across Windows/Linux/macOS so all SHA-256 digests in SHA256SUMS match identically:
+* -text

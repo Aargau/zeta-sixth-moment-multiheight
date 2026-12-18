@@ -1,0 +1,457 @@
+\pdfoutput=1
+\documentclass[11pt,reqno]{amsart}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{microtype}
+\raggedbottom
+
+\def\UrlBreaks{\do\/\do-\do\_\do\.}
+
+\makeatletter
+\def\paragraph{\@startsection{paragraph}{4}\z@{.5\linespacing\@plus.2\linespacing}{-.5em}{\normalfont\bfseries}}
+\makeatother
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black,
+  pdftitle={Reflection-Reduced Tiled Cholesky Preconditioning, Certified Multi-Height Sixth-Moment Projection Bounds up to Sixteen Heights, and a Laurent-Fourier Universal Ceiling},
+  pdfauthor={Justin Bronder}
+}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\T}{\mathbb{T}}
+\newcommand{\Tr}{\operatorname{Tr}}
+\newcommand{\svec}{\operatorname{svec}}
+
+\title[Multi-Height Sixth-Moment Projection Bounds and Ceiling]{Reflection-Reduced Tiled Cholesky Preconditioning, Certified Multi-Height Sixth-Moment Projection Bounds up to Sixteen Heights, and a Laurent--Fourier Universal Ceiling}
+
+\author{Justin Bronder}
+\address{Corabo Inc., San Jose, CA, USA}
+\email{bronder@corabo.com}
+\thanks{ORCID: \href{https://orcid.org/0009-0006-0452-8314}{0009-0006-0452-8314}. Verification archive and ancillary certificates: \url{https://github.com/Aargau/zeta-sixth-moment-multiheight}.}
+\date{December 18, 2026}
+\subjclass[2020]{Primary 11M06; Secondary 90C22, 65F08, 65G20}
+\keywords{Riemann zeta function, sixth moment, multi-height Dirichlet-polynomial projection, reflection symmetry reduction, exact rational sum-of-squares certificates, Courant--Fischer interlacing, Laurent--Fourier ceiling}
+
+\begin{document}
+\expandafter\def\expandafter\UrlBreaks\expandafter{\UrlBreaks\do\/\do-\do\_\do\.}
+
+\begin{abstract}
+Building on Qihang Wang's multi-height Dirichlet-polynomial projection framework (\texttt{arXiv:2612.15262v1}, Proposition~3.1 and Lemma~2.1), we advance both the certified lower bounds and the universal upper bound for the sixth-moment projection constant $C(G,\lambda;U)$ on Wang's fixed test region $U \subset \Omega$.
+
+Algorithmically, we prove a Courant--Fischer interlacing bound showing why rank-$k$ Woodbury preconditioning of the equilibrated dual-barrier Schur system leaves large condition numbers ($\kappa \gtrsim 3.0\times 10^7$ on sampled $m = 12, k = 512$ iterates), introduce a sparse-support tiled-panel GPU Cholesky preconditioner using $< 0.56\text{ GiB}$ of PyTorch allocated GPU memory at $m = 14$ ($R = 27{,}119$, vs.\ a $26.83\text{ GiB}$ three-buffer dense estimate), and establish an exact pointwise reflection invariance reducing the free-weight Schur dimension to $R_{\mathrm{sym}} = \frac{1}{2}\bigl(\binom{m+5}{6}+\binom{\lceil m/2\rceil+2}{3}\bigr)-\lceil m/2\rceil+1$ ($13{,}602$ at $m=14$; $27{,}185$ at $m=16$). Noting that Proposition~3.1 imposes no phase-span cap, joint optimization over mirror-symmetric center-dense rational grids and weights yields positive-definite rational certificates advancing Wang's $10$-height bound $41.762310\ldots$ to $41.7716016315\ldots$ ($m=13$), $41.7726030795\ldots$ ($m=14$, span $1963/40$), and $41.7736509863\ldots$ ($m=16$, span $421/8$, $54{,}264$ sextics). Conditional on~\cite[Proposition~3.1 and Lemma~2.1]{Wan26}, $\liminf_{T\to\infty} R(T) \ge 41.773650986362$.
+
+Conversely, collision-free homogeneous Laurent--Fourier test polynomials prove the universal finite-coupling ceiling $\sup_{m,\lambda,w,G} C(G,\lambda;U) < 41.929184$ on $U$ (vs.\ $41.934155$ in~\cite[Theorem~1.2]{Wan26}).
+\end{abstract}
+
+\maketitle
+
+\section{Introduction, Analytic Setup, and Scope Boundary}
+\label{sec:intro}
+
+Let
+\[
+  M_6(T) := \int_0^T \left|\zeta\!\left(\tfrac{1}{2}+it\right)\right|^6 dt,
+  \qquad
+  R(T) := \frac{9!\, M_6(T)}{a_3 T (\log T)^9},
+  \qquad
+  a_3 := \prod_p \left(1-\frac{1}{p}\right)^4 \left(1+\frac{4}{p}+\frac{1}{p^2}\right).
+\]
+Conrey and Ghosh conjectured $\lim_{T\to\infty} R(T) = 42$~\cite{CG98} (extending the mean-value framework of~\cite{CG84}; see Keating and Snaith~\cite{KS00} for the random-matrix theory prediction).
+
+Fix an integer $m \ge 1$, real height shifts $\lambda = (\lambda_0, \dots, \lambda_{m-1}) \in \R^m$ with total shift span $\Lambda := \max_{0 \le j < m}\lambda_j - \min_{0 \le j < m}\lambda_j$, and nonnegative weights $w = (w_0, \dots, w_{m-1}) \in \R_{\ge 0}^m$ with total weight
+\[
+  W \;:=\; \sum_{j=0}^{m-1} w_j \;>\; 0.
+\]
+Index the $n = \binom{m+2}{3}$ weakly increasing zero-based triples $a = (a_1, a_2, a_3)$ ($0 \le a_1 \le a_2 \le a_3 < m$) in fixed lexicographic order, and use this single ordering simultaneously for the unscaled cubic monomial vector $v(X) = (v_a(X))_a$ with $v_a(X) := X_{a_1} X_{a_2} X_{a_3}$, the profile vector $H(p) = (H_a(p))_a$, and the rows and columns of any real symmetric matrix $G \in \R^{n \times n}$. In the Dirichlet-polynomial test construction of Qihang Wang~\cite{Wan26} (\texttt{arXiv:2612.15262v1}), where $L = \log T$ and $X_j$ models the Hardy function $Z(t - \lambda_j/L)$, write $p = (x,y,z) \in \Omega := \{0 < x < y < z < 1\}$, $r := x + y + z$, and define the reflection involution $J \colon \Omega \to \Omega$ by $Jp := (1-z, 1-y, 1-x)$. For each triple $a = (a_1,a_2,a_3)$ with distinct shifts $\alpha_j := \lambda_{a_j}$, the centered shifted Hardy cubic profile is
+\begin{equation}\label{eq:ha-def}
+  H_a(p) \;:=\; \frac{\det\!\bigl[\exp\bigl(i \alpha_j (p_k - \tfrac{1}{2})\bigr)\bigr]_{j,k=1}^3}{\prod_{1 \le j < k \le 3} i(\alpha_k - \alpha_j)},
+\end{equation}
+extended continuously across coalescing shifts by confluent limits; in particular, at a pure triple $a = (j,j,j)$ one has $H_{jjj}(p) = e^{i\lambda_j(r - 3/2)} h_1(p)$ where $h_1(x,y,z) := \frac{1}{2}(y-x)(z-x)(z-y)$ (centering at $1/2$ cancels in diagonal terms $|H_a(p)|^2$ but enters non-trivially into cross-terms $H_a(p)\overline{H_b(p)}$).
+
+Suppose $G \succeq 0$ is real symmetric positive semidefinite and satisfies the homogeneous degree-$6$ polynomial identity
+\begin{equation}\label{eq:deg6-id}
+  v(X)^\top G v(X) \;=\; \sum_{j=0}^{m-1} w_j X_j^6
+  \qquad \text{in } \R[X_0, \dots, X_{m-1}].
+\end{equation}
+Let $N \subset \Omega$ denote the lower-trace half ($r < 3/2$) of the central omitted polyhedral region defined in~\cite[Section~4.1]{Wan26} up to Lebesgue-null boundary faces, and set $U := \Omega \setminus (N \cup JN)$ up to null faces, equipped with Lebesgue measure $dp$. Proposition~3.1 of~\cite{Wan26} allows arbitrary fixed real shifts $\lambda \in \R^m$ and arbitrary nonnegative weights $w_j \ge 0$ with $W > 0$: taking~\cite[Lemma~2.1]{Wan26} and the Dirichlet-polynomial test-space and pairing inputs used in~\cite[Proposition~3.1]{Wan26} as given, admissibility of $U$ yields
+\begin{equation}\label{eq:proj-const}
+  \liminf_{T \to \infty} R(T) \;\ge\; C(G,\lambda;U)
+  \;:=\; \frac{9!}{W}\int_U H(p)^* G H(p)\,dp
+  \;=\; 42 - \frac{2 \cdot 9!}{W}\int_N H(p)^* G H(p)\,dp.
+\end{equation}
+In the second equality of~\eqref{eq:proj-const}, the full-chamber identity $\frac{9!}{W}\int_\Omega H(p)^* G H(p)\,dp = 42$ follows unconditionally from~\eqref{eq:deg6-id} as proved in~\cite[Theorem~1.2 and Section~5]{Wan26}; moreover,~\eqref{eq:ha-def} satisfies $H(Jp) = \overline{H(p)}$, so real symmetry of $G$ gives $H(Jp)^* G H(Jp) = H(p)^* G H(p)$, and the a.e.\ disjointness of $N$ and $JN$ accounts for the factor $2$.
+
+On $U$, Wang~\cite{Wan26} reports the scalar enclosure $C_1 \in (41.66086832945147,\allowbreak 41.66086832945149)$; exact rational polyhedral integration here gives
+\begin{gather*}
+  C_1 \;:=\; 9!\int_U h_1(p)^2\,dp \;=\; 41.660868329451479258032280892955\ldots, \\
+  42 - C_1 \;=\; 0.339131670548520741967719107044\ldots.
+\end{gather*}
+Wang~\cite{Wan26} further certifies the $10$-height uniform-weight bound $41.762310290968167019\ldots$ (\texttt{4j}, step $4$, $\Lambda = 36$,~\cite[Section~4]{Wan26}) and proves in~\cite[Theorem~1.2]{Wan26} the universal finite-coupling ceiling $C(G,\lambda;U) < 41.934155$.
+
+\begin{remark}[Analytic Scope Boundary and Phase-Span Clarification]\label{rem:scope}
+We separate two logically distinct layers throughout this paper:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=*]
+  \item \textbf{Cited analytic input:} Every implication from $C(G,\lambda;U)$ to $\liminf_{T\to\infty} R(T)$ is \emph{strictly conditional} on~\cite[Proposition~3.1 and Lemma~2.1]{Wan26} (\texttt{arXiv:2612.15262v1}), including the analytic admissibility of $U$; we take those number-theoretic derivations as cited input rather than re-proving them here.
+  \item \textbf{Unconditional finite and geometric results:} Exact rational feasibility in~\eqref{eq:deg6-id}, strict positive definiteness $G \succ 0$, reflection invariance (Proposition~\ref{prop:reflection}), outward-rounded interval enclosures for $C(G,\lambda;U)$ on the explicit polyhedral complement $U = \Omega \setminus (N \cup JN)$, and the Laurent--Fourier ceiling $C(G,\lambda;U) < 41.929184$ (Theorem~\ref{thm:ceiling}) are unconditional mathematical statements verified in exact rational and interval arithmetic.
+\end{enumerate}
+Crucially,~\cite[Proposition~3.1]{Wan26} imposes \emph{no} phase-magnitude or shift-span restriction on $\Lambda$ (any fixed system of shifts contributes $O(\sum_j |\lambda_j|/L)$ phase error as $T \to \infty$). The condition $|\text{phase}| \le 64$ appears solely in \texttt{trig()} of Wang's ancillary verifier \texttt{certify-many-hardysos.py}. For centered phases in $H_a(p)\overline{H_b(p)}$, any pair of shifts differs by at most $\Lambda$, so the phase magnitude at $p \in \Omega$ is bounded by $\Lambda \sum_{k=1}^3 |p_k - \frac{1}{2}|$. Over $\Omega$ this sum has supremum $\frac{3}{2}$ (reaching $63.75 \le 64$ at the search cap $\Lambda = 85/2 < 128/3$ used for our initial $m=13, 14$ certificates), whereas over the closure $\overline{N}$ convexity over the polyhedral vertices yields $\max_{p \in \overline{N}} \sum_{k=1}^3 |p_k - \frac{1}{2}| = \frac{5}{7}$, attained at $(\frac{2}{7}, \frac{2}{7}, \frac{11}{14})$. Thus $\Lambda \le \frac{448}{5} = 89.6$ already suffices for Wang's unmodified \texttt{tetra()} routine on $N$, while adaptive argument halving ($|\theta/2^s| \le 1/2$) in our $384$-bit integer verifier and \texttt{mpmath.iv} in our $66$-tetrahedron verifier require no span bound at all.
+\end{remark}
+
+\subsection{Main Results}
+\label{subsec:main}
+
+\begin{theorem}[Certified Multi-Height Projection Lower Bounds up to $m = 16$]\label{thm:main}
+There exist explicit rational shift vectors $\lambda \in \Q^m$, positive rational weight vectors $w \in \Q_{>0}^m$ with $W = m$, and symmetric positive-definite rational matrices $G \in \Q^{n \times n}$ ($G \succ 0$) satisfying all $\binom{m+5}{6}$ sextic identities of~\eqref{eq:deg6-id} with zero rational residual whose projection constants~\eqref{eq:proj-const} satisfy the following $24$-decimal-place outward-rounded enclosures (listed as certified feasible witnesses, without claiming global optimality in $(G,\lambda)$):
+\begin{enumerate}[label=\textup{(\roman*)},leftmargin=*]
+  \item \textbf{$m = 13$, capped span $\Lambda = 85/2$} ($n = 455$, $18{,}564$ sextics, $q_{\mathrm{den}} = 4$, \textup{\texttt{cert\_m13\_joint.json}}):
+  \[
+    C(G_{13}, \lambda_{13}; U) \;\in\; \bigl[\mathbf{41.771601631503513221051660},\; 41.771601631503513221051661\bigr],
+  \]
+  exceeding Wang's $10$-height bound~\textup{\texttt{4j}} by $\approx +0.00929134053535$ ($32.65\%$ of $42 - C_1$).
+  \item \textbf{$m = 14$, capped span $\Lambda = 85/2$} ($n = 560$, $27{,}132$ sextics): the quarter-integer witness \textup{\texttt{cert\_m14\_joint.json}} ($q_{\mathrm{den}} = 4$) gives
+  \[
+    C(G_{14}, \lambda_{14}; U) \;\in\; \bigl[\mathbf{41.772032655033377410304932},\; 41.772032655033377410304933\bigr]
+  \]
+  (gain $\approx +0.00972236406521$ over~\textup{\texttt{4j}}, recovering $32.78\%$ of $42 - C_1$), and refining the interior shifts to $q_{\mathrm{den}} = 40$ with the identical matrix $G_{14}$ and weights (\textup{\texttt{cert\_m14\_regrid\_q40.json}}) gives
+  \[
+    C(G_{14}, \lambda'_{14}; U) \;\in\; \bigl[\mathbf{41.772036911594185099658073},\; 41.772036911594185099658074\bigr].
+  \]
+  \item \textbf{$m = 14$, unrestricted span $\Lambda = 1963/40 = 49.075 \le 448/5$} (palindromic weights, $q_{\mathrm{den}} = 40$, \textup{\texttt{cert\_unrest\_m14\_q40.json}}):
+  \[
+    C(G^{\mathrm{sym}}_{14}, \lambda^{\mathrm{unr}}_{14}; U) \;\in\; \bigl[\mathbf{41.772603079563867801981686},\; 41.772603079563867801981687\bigr],
+  \]
+  exceeding~\textup{\texttt{4j}} by $\approx +0.01029278859570$ ($32.95\%$ of $42 - C_1$).
+  \item \textbf{$m = 16$, reflection-reduced optimization} ($n = 816$, $54{,}264$ sextics, palindromic weights): at capped span $\Lambda = 85/2 < 128/3$ (\textup{\texttt{cert\_cap42p5\_m16\_q40.json}}) and unrestricted span $\Lambda = 421/8 = 52.625 \le 448/5$ (\textup{\texttt{cert\_unrest\_m16\_q40.json}}),
+  \begin{align*}
+    C(G^{\mathrm{cap}}_{16}, \lambda^{\mathrm{cap}}_{16}; U) &\;\in\; \bigl[\mathbf{41.772617808321012338934969},\; 41.772617808321012338934970\bigr], \\
+    C(G^{\mathrm{sym}}_{16}, \lambda^{\mathrm{unr}}_{16}; U) &\;\in\; \bigl[\mathbf{41.773650986362314739969969},\; 41.773650986362314739969970\bigr],
+  \end{align*}
+  exceeding~\textup{\texttt{4j}} by $\approx +0.01134069539415$ and recovering $33.26\%$ of the one-height gap $42 - C_1$.
+\end{enumerate}
+Conditional on~\cite[Proposition~3.1 and Lemma~2.1]{Wan26}, it follows that
+\[
+  \liminf_{T\to\infty} R(T) \;\ge\; 41.773650986362314739969969.
+\]
+\end{theorem}
+
+\begin{theorem}[Laurent--Fourier Universal Finite-Coupling Ceiling on $U$]\label{thm:ceiling}
+Let $d\mu(p) := 9!\,h_1(p)^2\,dp$ on $\Omega$, $D_c p := \frac{1}{2}\mathbf{1} + c(p - \frac{1}{2}\mathbf{1})$ for $c \in (0,1]$, and $b(c) := \mu(U \cap D_c \Omega)$. Define the collision-free exponent cone
+\[
+  \mathcal{C}_* \;:=\; \bigl\{(a,b) \in \Z^2 : a \ge 2\bigr\} \;\cup\; \bigl\{(0,b) : b \in \Z,\; b \ge 2\bigr\}.
+\]
+For every real finite-support Laurent polynomial $Q(s,t) = 1 + s + t + \sum_{(a,b)\in \mathcal{C}_*} c_{a,b} s^a t^b$ on $\T^2$, the constant $K(Q) := \frac{5}{18}\|Q^3\|_{\ell^2(\Z^2)}^2$ bounds the pointwise projection density $\frac{9!}{W} H(p)^* G H(p) \le K(Q)\, 9!\, h_1(p)^2$ on $\Omega$ for \emph{every} $m \ge 1$, $\lambda \in \R^m$, $w \in \R_{\ge 0}^m$ ($W > 0$), and real symmetric $G \succeq 0$ obeying~\eqref{eq:deg6-id}, yielding
+\begin{equation}\label{eq:universal-ceiling}
+  C(G,\lambda;U) \;\le\; 42(1 - c^9) + K(Q)\, b(c).
+\end{equation}
+In particular:
+\begin{enumerate}[label=\textup{(\alph*)},leftmargin=*]
+  \item The $8$-term polynomial $Q_8(s,t) = 1 + s + t - \frac{1}{10}(2s^2 t^{-1} + 2s^2 + 3t^2) + \frac{1}{10}(s^3 t^{-1} + t^3)$ achieves $K(Q_8) = \frac{71087089}{3600000} = 19.7464136\overline{1}$ (versus $155/6 = 25.8\overline{3}$ for $1+s+t$ in~\cite[Section~5]{Wan26}), proving $C(G,\lambda;U) < 41.93$ at Wang's cut $c = 501/1000$ and $C(G,\lambda;U) < 41.929937$ at $c = 1003/2000$.
+  \item Optimizing over $\mathcal{C}_*$ yields an explicit $14$-term rational polynomial $Q_{14}$ (denominator $100$, Section~\ref{sec:ceiling}) with $K(Q_{14}) = \frac{6847719802129}{360000000000} \approx 19.02144389$ and $C(G,\lambda;U) < 41.929450$ at $c = 251/500$, and a $51$-term rational polynomial $Q_{51}$ (denominator $1000$, \textup{\texttt{fourier\_ceiling\_certs.json}}) with
+  \[
+    K(Q_{51}) \;=\; \frac{7482949026469152767}{400000000000000000} \;\approx\; 18.70737257,
+  \]
+  proving $\sup_{m,\lambda,w,G} C(G,\lambda;U) < \mathbf{41.929184}$ ($41.9291839123319\ldots$) at $c = 5017/10000$.
+\end{enumerate}
+\end{theorem}
+
+Theorem~\ref{thm:ceiling} bounds the multi-height projection functional on Wang's fixed region $U$ and imposes no upper bound on $\zeta(\frac{1}{2}+it)$ itself. Section~\ref{sec:precond} presents the dual-barrier Schur formulation, Courant--Fischer preconditioning bound, tiled-panel solver, and exact reflection reduction. Section~\ref{sec:grids} analyzes mirror-symmetric shift optimization and bounded-span cluster structure. Section~\ref{sec:ceiling} proves Theorem~\ref{thm:ceiling}, and Section~\ref{sec:cert} documents the verification routes and SHA-256 digests.
+
+\section{Schur Conditioning, Tiled Cholesky, and Exact Reflection Reduction}
+\label{sec:precond}
+
+Define the real symmetric omitted-region profile matrix
+\[
+  M(\lambda) \;:=\; 2 \cdot 9!\,\Re\int_N \overline{H(p)} H(p)^\top dp \;\in\; \R^{n \times n},
+\]
+so that $C(G,\lambda;U) = 42 - \Tr(M(\lambda) G)/W$. In numerical search we approximate $M(\lambda)$ by Stroud conical Gauss--Jacobi product cubature over the $66$ tetrahedra of $N$ whose node weights incorporate the factor $2 \cdot 9!$ ($66 \times 11^3 = 87{,}846$ nodes at order $11$). Since $C(G,\lambda;U)$ is homogeneous of degree zero in $(G,W)$, fixing $W = m$ leads to the dual log-barrier program
+\[
+  \min_{y \in \R^R} \; -b^\top y - \mu \log\det S(y),
+  \qquad
+  S(y) := M(\lambda) - \mathcal{A}^*(y) \succ 0,
+\]
+where the $R = \binom{m+5}{6} - m + 1$ symmetric constraint matrices $\{E_r\}_{r=0}^{R-1}$ partition $\{0,\dots,n-1\}^2$ into disjoint supports $P_r$: one aggregate row $r = 0$ grouping the $m$ pure-cube diagonal cells $((j,j,j),(j,j,j))$ with target $b_0 = m$ ($|P_0| = m$; note $W$ sums only these $m$ cells rather than $\Tr G$), and $\binom{m+5}{6} - m$ mixed sextic rows with target $b_r = 0$ and $|P_r| \le \binom{6}{3} = 20$. Thus $K_{\max} := \max_r |P_r| = \max(m, 20)$ before symmetry reduction. Writing $X := S(y)^{-1} \succ 0$ for the inverse slack, the scaled barrier Hessian $H := \mu^{-1}\nabla^2(-b^\top y - \mu \log\det S(y))$ has entries $H_{rs} = \Tr(E_r X E_s X)$ (within Section~\ref{sec:precond}, $H$ and $D := \operatorname{diag}(H)$ denote this $R\times R$ Schur Hessian and its diagonal, distinct from the profile vector $H(p)$ and common Gram denominator $D$ elsewhere). Matrix-free FP64 products $(Hv)_r = \sum_{(i,j)\in P_r} (X v[\texttt{c\_map}] X)_{i,j}$ and $512$-row chunked FP64 diagonal evaluations $H_{rr} = \sum_{(i,j),(i',j')\in P_r} X_{i,i'} X_{j,j'}$ require no dense $R \times R$ buffers (two $512 \times 20 \times 20$ FP64 index gathers occupy $3.125\text{ MiB}$ before multiplication and zero-row sentinel padding; on the first $32$ rows of the random $m=12$ SPD self-test in \texttt{optimize\_t09\_lowvram.py}, the chunked diagonal agrees with $\|\svec(F^\top E_r F)\|_2^2$ to relative $\ell_\infty$ difference $1.774\times 10^{-16}$).
+
+\subsection{Courant--Fischer Interlacing Bound for Low-Rank Preconditioners}
+\label{subsec:nystrom-obstruction}
+
+Let $D := \operatorname{diag}(H)$ and $\widehat{H} := D^{-1/2} H D^{-1/2} \succ 0$, with ascending eigenvalues $0 < \lambda_1(\widehat{H}) \le \lambda_2(\widehat{H}) \le \dots \le \lambda_R(\widehat{H})$. Applying randomized rank-$k$ Nystr\"om Woodbury preconditioning at $m = 12$ ($R = 12{,}365$) keeps PyTorch allocated GPU memory at $0.466\text{ GiB}$ ($k = 384$) and $0.525\text{ GiB}$ ($k = 512$), yet empirically PCG capped at $250$ iterations stalls once $\mu < 10^{-4}$ across tested shifts $\sigma \in [10^{-5}, 1]$ and ranks $k \in \{384, \dots, 2048\}$. The following conditioning bound isolates the spectral obstruction.
+
+\begin{proposition}[Courant--Fischer Bound for Rank-$k$ Preconditioners]\label{prop:cf}
+Let $\widehat{H} \in \R^{R \times R}$ be symmetric positive definite with eigenvalues $0 < \lambda_1(\widehat{H}) \le \dots \le \lambda_R(\widehat{H})$. For every symmetric positive-definite preconditioner $P \succ 0$ and every $\sigma > 0$ such that $\operatorname{rank}(P - \sigma I_R) \le k < R$,
+\begin{equation}\label{eq:cf-bound}
+  \kappa\!\left(P^{-1/2}\widehat{H} P^{-1/2}\right)
+  \;\ge\; \min_{0 \le j \le k} \frac{\lambda_{R-j}(\widehat{H})}{\lambda_{1+k-j}(\widehat{H})}
+  \;\ge\; \frac{\lambda_{R-k}(\widehat{H})}{\lambda_{1+k}(\widehat{H})}.
+\end{equation}
+\end{proposition}
+
+\begin{proof}
+Decompose the symmetric matrix $P - \sigma I_R = P_+ - P_-$ into orthogonal positive-semidefinite parts $P_+, P_- \succeq 0$ of ranks $j := \operatorname{rank}(P_+)$ and $\operatorname{rank}(P_-) \le k - j$ ($0 \le j \le k$). On the subspace $\mathcal{V}_+ := \ker P_+$ of dimension $R - j$, one has $P \preceq \sigma I_R$ as quadratic forms, so by Courant--Fischer min--max,
+\[
+  \lambda_{\max}\!\left(P^{-1/2}\widehat{H} P^{-1/2}\right)
+  \;\ge\; \max_{v \in \mathcal{V}_+ \setminus \{0\}} \frac{v^\top \widehat{H} v}{v^\top P v}
+  \;\ge\; \frac{1}{\sigma}\max_{v \in \mathcal{V}_+ \setminus \{0\}} \frac{v^\top \widehat{H} v}{v^\top v}
+  \;\ge\; \frac{\lambda_{R-j}(\widehat{H})}{\sigma}.
+\]
+Similarly, on $\mathcal{V}_- := \ker P_-$ of dimension at least $R - (k - j)$, one has $P \succeq \sigma I_R$, whence
+\[
+  \lambda_{\min}\!\left(P^{-1/2}\widehat{H} P^{-1/2}\right)
+  \;\le\; \min_{v \in \mathcal{V}_- \setminus \{0\}} \frac{v^\top \widehat{H} v}{v^\top P v}
+  \;\le\; \frac{1}{\sigma}\min_{v \in \mathcal{V}_- \setminus \{0\}} \frac{v^\top \widehat{H} v}{v^\top v}
+  \;\le\; \frac{\lambda_{1+k-j}(\widehat{H})}{\sigma}.
+\]
+Dividing the two inequalities cancels $\sigma$ and taking the minimum over $0 \le j \le k$ gives~\eqref{eq:cf-bound}; the final inequality follows from $\lambda_{R-j} \ge \lambda_{R-k}$ and $\lambda_{1+k-j} \le \lambda_{1+k}$.
+\end{proof}
+
+Heuristically, near $\mu_{\mathrm{end}} = 1.5\times 10^{-8}$ the primal barrier iterate $\mu X$ has low numerical rank depending on threshold (approximately $45$--$56$ eigenvalues above $10^{-2}$--$10^{-4}$ on sampled $m=10$ iterates, corresponding to $1{,}035$--$1{,}596$ symmetric mode pairs, and approximately $72$--$96$ eigenvalues on sampled $m=12$ iterates, corresponding to $2{,}628$--$4{,}656$ symmetric pairs; fiber compression and $D^{-1/2}$ equilibration modify the exact counts). Direct eigensolver evaluation on sampled $\mu_{\mathrm{end}}$ barrier iterates yields $\lambda_{4484}(\widehat{H}) \approx 2.50$ versus $\lambda_{513}(\widehat{H}) \approx 4.10\times 10^{-6}$ at $m = 10$ ($R = 4{,}996, k = 512$, forcing $\kappa \gtrsim 6.10\times 10^5$), and $\lambda_{11853}(\widehat{H}) \approx 2.70$ versus $\lambda_{513}(\widehat{H}) \lesssim 9\times 10^{-8}$ at $m = 12$ ($R = 12{,}365, k = 512$, forcing $\kappa \gtrsim 3.0\times 10^7$).
+
+\subsection{Sparse-Support Assembly and Tiled Pinned-Panel GPU Cholesky}
+\label{subsec:tiled-chol}
+
+Our tiled solver (\texttt{TiledCholeskyPreconditioner}) retains full-rank Cholesky preconditioning in sub-gigabyte GPU memory via two mechanisms:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=*]
+  \item \textbf{Sparse-support row-chunk assembly:} Writing $(X E_r X)_{\alpha,\beta} = (A_r^\top B_r)_{\alpha,\beta}$ via the sparse support $P_r$ ($A_r, B_r \in \R^{K_{\max}\times n}$, where $(A_r)_{t,\alpha} = X_{i_{r,t},\alpha}$ and $(B_r)_{t,\beta} = X_{j_{r,t},\beta}$), assembling $64$-row FP64 chunks via batched matrix products cuts the leading assembly multiplication count at unfolded $m = 14$ ($R = 27{,}119$, $n = 560$, $K_{\max} = 20$) from $2 R^2 n(n+1)/2 \approx 2.3105\times 10^{14}$ FLOPs (plus a $15.87\text{ GiB}$ packed FP32 factor buffer) to $2 R \cdot 20 n^2 \approx 3.4018\times 10^{11}$ FLOPs (a $679.2\times$ reduction in that kernel, excluding index gathers, scatter-adds, and Cholesky factorization).
+  \item \textbf{Pinned host-panel left-looking Cholesky:} Lower-triangular column panels of tile width $b \in \{1280, 1536\}$, totaling $s_b(R) := \sum_{k \ge 0:\, kb < R} (R - kb)\min(b, R - kb)$ entries, reside in pinned host RAM (\nolinkurl{pin_memory=True}; when FP32 and FP64 panel caches coexist across stages, host storage is $12 s_b(R)/2^{30}\text{ GiB}$, equal to $4.302\text{ GiB}$ at unfolded $m = 14$ with $b = 1280$) and stream onto GPU~$0$ one panel at a time. Intermediate stages ($\mu > 10^{-7}$, \nolinkurl{max_cg} $= 80$) factor FP64-assembled FP32 panels with starting ridge $1.5\times 10^{-5}$, while the final stage ($\mu_{\mathrm{end}} = 1.5\times 10^{-8} \le 10^{-7}$, \nolinkurl{max_cg} $= 250$) switches to FP64 panels with starting ridge $10^{-9}$ ($10\times$ escalation on retry); all PCG operator applications $Hv$ execute in FP64.
+\end{enumerate}
+
+\subsection{Exact Reflection-Symmetry Reduction to \texorpdfstring{$m = 16$}{m = 16}}
+\label{subsec:reflection}
+
+To reach $m = 16$ ($n = 816$, $54{,}264$ sextics, full $R = 54{,}249$), we exploit an exact pointwise reflection symmetry on mirror-symmetric shift grids.
+
+\begin{proposition}[Pointwise Reflection Invariance and Schur Folding]\label{prop:reflection}
+Translate $\lambda$ to $[0,\Lambda]$ and suppose $\lambda$ is mirror-symmetric: $\lambda_{\rho(j)} = \Lambda - \lambda_j$ where $\rho(j) := m - 1 - j$. Let $\Pi \in \{0,1\}^{n \times n}$ be the orthogonal involution permuting cubic triples by applying $\rho$ componentwise and sorting. Then:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=*]
+  \item At every point $p = (x,y,z) \in \Omega$ with $r = x+y+z$, the centered profile~\eqref{eq:ha-def} satisfies
+  \begin{equation}\label{eq:profile-refl}
+    H_{\rho(a)}(p) \;=\; e^{i\Lambda(r - 3/2)}\,\overline{H_a(p)},
+  \end{equation}
+  and hence for every real symmetric $G \in \R^{n \times n}$, $H(p)^* (\Pi G \Pi^\top) H(p) = H(p)^* G H(p)$ holds \emph{pointwise} on $\Omega$ (independently of any symmetry of the integration domain).
+  \item If $(G,w)$ satisfies~\eqref{eq:deg6-id} and $G \succeq 0$ (respectively $G \succ 0$), then $G_+ := \frac{1}{2}(G + \Pi G \Pi^\top)$ and the palindromic weights $w^+_j := \frac{1}{2}(w_j + w_{\rho(j)})$ satisfy~\eqref{eq:deg6-id}, $G_+ \succeq 0$ (respectively $G_+ \succ 0$), $\sum_j w^+_j = W$, and $C(G_+,\lambda;U) = C(G,\lambda;U)$.
+  \item Merging each mixed sextic fiber with its $\rho$-reflected partner (leaving self-reflected fibers counted once and keeping one aggregate pure-weight row of target $m$) reduces the free-weight Schur dimension without loss of optimality from $R = s - m + 1$ to
+  \begin{equation}\label{eq:rsym}
+    R_{\mathrm{sym}} \;=\; \frac{s + f_6}{2} - a_m + 1,
+    \qquad
+    a_m := \lceil m/2\rceil,\quad s := \binom{m+5}{6},\quad f_6 := \binom{a_m+2}{3},
+  \end{equation}
+  with maximum folded fiber size $K_{\max} \le \max(m, 40)$.
+\end{enumerate}
+\end{proposition}
+
+\begin{proof}
+Translating $\lambda$ by a uniform constant multiplies every $H_a(p)$ by the same unit phase and leaves $H^* G H$ unchanged. In~\eqref{eq:ha-def}, replacing each $\alpha_j$ by $\Lambda - \alpha_j$ multiplies column $k$ of the $3 \times 3$ matrix by $e^{i\Lambda(p_k - 1/2)}$ across rows $j = 1,2,3$ (contributing total determinant phase $e^{i\Lambda(r - 3/2)}$) and conjugates the remaining entries; reversing the order of the three rows to restore weakly increasing triple order introduces the same permutation sign $(-1)^3 = -1$ in numerator and denominator, while the three factors $i((-\alpha_k)-(-\alpha_j)) = \overline{i(\alpha_k - \alpha_j)}$ conjugate the denominator, giving~\eqref{eq:profile-refl} for distinct shifts and for repeated shifts by continuity. Thus $\Pi H(p) = e^{i\Lambda(r-3/2)}\overline{H(p)}$, and since $G$ is real symmetric, $(\Pi H)^* G (\Pi H) = H^\top G \overline{H} = (H^* G H)^\top = H^* G H$, proving~(1). Substituting $X \mapsto \rho X$ in~\eqref{eq:deg6-id} shows $(\Pi G \Pi^\top, \rho w)$ satisfies~\eqref{eq:deg6-id}; averaging preserves positive (semi)definiteness, $W$, and $C$, proving~(2). Finally, a degree-$6$ monomial invariant under $\rho$ has equal exponents on mirrored pairs $(j, \rho(j))$ (and even central exponent when $m$ is odd), so invariant sextics biject with degree-$3$ monomials in $a_m = \lceil m/2\rceil$ pairs, giving $f_6 = \binom{a_m+2}{3}$ fixed sextics, $(s + f_6)/2$ sextic orbits, and $a_m$ pure-cube orbits collapsed into one $W = m$ row, proving~\eqref{eq:rsym}. Because part~(1) gives $\Pi M(\lambda)\Pi^\top = M(\lambda)$, the dual barrier objective is reflection-invariant, and concavity of $\log\det$ on the $\Pi$-commuting slack cone ensures dual restriction to $\rho$-invariant multipliers achieves the exact symmetric optimum.
+\end{proof}
+
+Table~\ref{tab:vram} compares analytical three-buffer dense Schur memory estimates $(16 R^2 + 4 R n(n+1)/2)/2^{30}$ against recorded PyTorch allocated GPU peaks and dual FP32+FP64 pinned host-panel caches $12 s_{1280}(R)/2^{30}$ before and after Proposition~\ref{prop:reflection}. Notably, reflection-reduced $m = 16$ ($R_{\mathrm{sym}} = 27{,}185$) matches unfolded $m = 14$ ($R = 27{,}119$) in Schur dimension to within $0.25\%$ (and for rapid multi-seed discovery at $R_{\mathrm{sym}} \le 27{,}185$, keeping the sparse-assembled Cholesky factor directly in GPU~$0$ memory---$5.51\text{ GiB}$ per FP64 factor, $13.86\text{ GiB}$ peak PyTorch allocation during decomposition on a $24\text{ GiB}$ RTX~3090---avoids PCIe panel transfers).
+
+\begin{table}[htbp]
+\centering
+\caption{Schur dimensions, analytical three-buffer dense VRAM estimates, recorded PyTorch peak allocated GPU memory (tiled-panel mode), and dual FP32+FP64 pinned host-panel cache sizes ($b = 1280$).}
+\label{tab:vram}
+\footnotesize
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$m$ & $n$ & Full $R$ & Folded $R_{\mathrm{sym}}$ & Dense Est.\ (Full) & Tiled Peak (vs.\ Dense) & Host Panels (Full $\to$ Folded) \\
+\midrule
+$12$ & $364$ & $12{,}365$ & $6{,}211$ & $5.34\text{ GiB}$ & $0.305\text{ GiB}$ ($17.5\times$) & $0.94\text{ GiB} \to 0.26\text{ GiB}$ \\
+$13$ & $455$ & $18{,}552$ & $9{,}318$ & $12.30\text{ GiB}$ & $0.456\text{ GiB}$ ($27.0\times$) & $2.05\text{ GiB} \to 0.55\text{ GiB}$ \\
+$14$ & $560$ & $27{,}119$ & $13{,}602$ & $26.83\text{ GiB}^*$ & $0.559\text{ GiB}$ ($48.0\times$)$^\dagger$ & $4.30\text{ GiB} \to 1.13\text{ GiB}$ \\
+$16$ & $816$ & $54{,}249$ & $27{,}185$ & $111.22\text{ GiB}^*$ & $0.578\text{ GiB}$ ($192.3\times$)$^\ddagger$ & $16.83\text{ GiB} \to 4.32\text{ GiB}$ \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+{\scriptsize $^*$Exceeds $24\text{ GiB}$ single-GPU capacity.\quad $^\dagger$Folded $m=14$ tiled peak: $0.315\text{ GiB}$.\quad $^\ddagger$Measured on folded $R_{\mathrm{sym}} = 27{,}185$ ($77.4\times$ vs.\ $44.77\text{ GiB}$ folded dense est.; $192.3\times$ vs.\ $111.22\text{ GiB}$ full dense est.).}
+\end{table}
+
+\section{Mirror-Symmetric Center-Dense Grids and Bounded-Span Structure}
+\label{sec:grids}
+
+Alternating dual-barrier SDP solves with SLSQP shift updates over mirror-symmetric gap vectors highlights three structural features of multi-height coupling on $U$:
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=*]
+  \item \textbf{Center-dense outer-dilated spacing vs.\ Chebyshev--Lobatto:} Optimal shifts are mirror-symmetric and \emph{center-dense} (outer gaps dilated to $\approx 1.8$--$2.0\times$ the central gap), opposite to Chebyshev--Lobatto nodes which cluster near the interval endpoints (evaluating true Chebyshev--Lobatto nodes against fixed $G_{14}$ at $\Lambda = 85/2$ drops the order-$11$ score from $41.772033$ to $41.716053$, and uniform spacing drops to $41.763619$).
+  \item \textbf{Capped ($\Lambda \le 85/2$) vs.\ unrestricted interior optimal spans $\Lambda^*(m)$:} In the original $\Lambda \le 85/2$ runs (initialized from outer-dilated gap seeds with one coarse order-$6$ alternating pass at $\mu_{\mathrm{search}} = 2\times 10^{-5}$ for $m=13$ and $4\times 10^{-4}$ for $m=14$, followed by order-$11$ screening across integer, half-integer, and quarter-integer grids), continuous shifts reached $\Lambda \approx 42.4999$ at $m = 13$ and $\Lambda \approx 42.4657$ at $m = 14$ (quarter-integer gaps within $0.096 < 0.10$, beating screened integer grids at $m=13$ by $+8.8\times 10^{-5}$). Removing the $42.5$ search cap ($6$ alternating steps at order $8$/$11$ with $\mu_{\mathrm{search}} \in \{1.5\times 10^{-4}, 1.5\times 10^{-5}\}$) resolves the slight bimodal weight shoulder caused by span compression: at $m = 14$, seeds $\Lambda_0 \in \{42.5, 50.0\}$ converge from both sides to $\Lambda^*(14) \approx 49.07$ ($C \approx 41.772603$), and the certified rational weights in \nolinkurl{cert_unrest_m14_q40.json} taper unimodally from $w_6 = w_7 \approx 1.4776$ to $w_0 = w_{13} \approx 0.2026$ ($7.29\times$ ratio, vs.\ non-palindromic center-adjusted ratios $5.43\times$ and $4.82\times$ in the unreflected capped witnesses). At $m = 16$, lifting the cap moves the span from $42.5$ ($C \approx 41.772618$) to $\Lambda^*(16) \approx 52.63$ ($C \approx 41.773651$, unimodal palindromic weights tapering $7.75\times$ from $w_7 = w_8 \approx 1.4591$ to $w_0 = w_{15} \approx 0.1882$).
+  \item \textbf{Finite-cluster compactness and lattice equivalence (structural proof sketch):} As a heuristic guide (not used in proving Theorems~\ref{thm:main} or~\ref{thm:ceiling}), at fixed $m$ and $W = 1$ testing~\eqref{eq:deg6-id} on $X \sim \mathcal{N}(0, I_m)$ gives $\Tr(G\,\mathbb{E}[v(X)v(X)^\top]) = 15$, confining feasible $G$ to a compact set. Along a sequence where some ordered gaps diverge, shifts split into separated clusters; by the bounded Pieri representation ($|H_a(p)| \le h_1(p)$) and Riemann--Lebesgue, multi-cluster profiles tend to zero pointwise while cross-cluster products oscillate rapidly in $r = x+y+z$ on $U$, reducing the limit to a convex average of fewer-height witnesses and motivating search at finite interior spans $\Lambda^*(m)$. Similarly, translation-averaging a fixed witness across $0, h, \dots, (N-1)h$ with pure-cube diagonal padding sketches why dense expanding equal-weight grids ($h_N \to 0, N h_N \to \infty$) approach the unrestricted finite-shift supremum (without exchanging $m \to \infty$ with $T \to \infty$).
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{Progression of multi-height projection bounds on $U$ (distinguishing order-$11$ numerical benchmarks at $m=10, 12$ from $24$-place interval-certified rational witnesses at $m=13, 14, 16$).}
+\label{tab:progression}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth}rrll@{}}
+\toprule
+Witness / Benchmark & $m$ & Span $\Lambda$ & $C(G,\lambda;U)$ (Lower / Est.) & Gain vs.\ \texttt{4j} \\
+\midrule
+Wang uniform (\texttt{4j}, $w_j=1$)~\cite{Wan26} & $10$ & $36$ & $41.762310290968$ (cert.) & $+0.00000000$ \\
+Free-weight benchmark (\texttt{m10}, num.)$^*$ & $10$ & $81/2$ & $41.769069716678$ (est.) & $+0.00675943$ \\
+Low-VRAM benchmark (\texttt{m12}, num.)$^*$ & $12$ & $41$ & $41.770757598354$ (est.) & $+0.00844731$ \\
+\texttt{cert\_m13\_joint} ($q_{\mathrm{den}}=4$) & $13$ & $85/2$ & $41.771601631503513221051660$ & $+0.00929134$ \\
+\texttt{cert\_m14\_joint} ($q_{\mathrm{den}}=4$) & $14$ & $85/2$ & $41.772032655033377410304932$ & $+0.00972236$ \\
+\texttt{cert\_m14\_regrid\_q40} (fixed $G_{14}$) & $14$ & $85/2$ & $41.772036911594185099658073$ & $+0.00972662$ \\
+\texttt{cert\_unrest\_m14\_q40} (palindromic) & $14$ & $1963/40$ & $41.772603079563867801981686$ & $+0.01029279$ \\
+\texttt{cert\_cap42p5\_m16\_q40} (palindromic) & $16$ & $85/2$ & $41.772617808321012338934969$ & $+0.01030752$ \\
+\texttt{cert\_unrest\_m16\_q40} (palindromic) & $16$ & $421/8$ & $41.773650986362314739969969$ & $+0.01134070$ \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+{\scriptsize $^*$Exploratory order-$11$ subspace-repaired floating-point benchmarks; standalone rational TSV matrices are archived only for the certified $m \in \{13, 14, 16\}$ rows.}
+\end{table}
+
+\section{Laurent--Fourier Universal Projection Ceiling: Proof of Theorem~\ref{thm:ceiling}}
+\label{sec:ceiling}
+
+\begin{proof}[Proof of Theorem~\ref{thm:ceiling}]
+Factor $G = B^\top B$ with real $B \in \R^{r \times n}$, define $P(X) := B v(X) \in \R^r$ so that $\|P(X)\|_2^2 = \sum_{k=0}^{m-1} w_k X_k^6$ for all $X \in \R^m$, and let $A \colon (\mathbb{C}^m)^3 \to \mathbb{C}^r$ denote the complexified symmetric trilinear polarization of $P$ ($P(X) = A(X,X,X)$). Fix any three vectors $z_1, z_2, z_3 \in \mathbb{C}^m$ with $|(z_j)_k| = 1$ for all $j \in \{1,2,3\}$ and $k \in \{0,\dots,m-1\}$. Let $\theta = (\theta_1, \theta_2, \theta_3) \in \T^3$ be independent uniform Haar angles. For each height index $k$, put $u_{j,k} := e^{i\theta_j}(z_j)_k \in \mathbb{S}^1$ and define the real random test coordinate
+\[
+  X_k(\theta) \;:=\; \Re F(u_{1,k}, u_{2,k}, u_{3,k}),
+  \qquad
+  F(u_1, u_2, u_3) \;:=\; u_3\, Q(u_1/u_3, u_2/u_3),
+\]
+where $Q(s,t) = 1 + s + t + \sum_{(a,b)\in \mathcal{C}_*} c_{a,b} s^a t^b$ has real coefficients and finite support.
+
+Every monomial $u_1^a u_2^b u_3^{1-a-b}$ occurring in $F(u)$ has total $\theta$-frequency sum $a + b + (1 - a - b) = +1$, whereas every monomial in $\overline{F(u)}$ has total $\theta$-frequency sum $-1$. In any cubic product $X_{k_1} X_{k_2} X_{k_3} = \frac{1}{8}(F_{k_1}+\overline{F_{k_1}})(F_{k_2}+\overline{F_{k_2}})(F_{k_3}+\overline{F_{k_3}})$ (even across three distinct height indices $k_1, k_2, k_3$), reaching the target frequency $(1,1,1)$ of total sum $+3$ forces all three factors to select $F$ rather than $\overline{F}$. Within $F_{k_1} F_{k_2} F_{k_3} = u_{3,k_1}u_{3,k_2}u_{3,k_3} Q(s_{k_1},t_{k_1}) Q(s_{k_2},t_{k_2}) Q(s_{k_3},t_{k_3})$, matching frequency $(1,1,1)$ corresponds to total $(s,t)$-exponent $(a_1+a_2+a_3, b_1+b_2+b_3) = (1,1)$. Because every $(a,b) \in \{(0,0),(1,0),(0,1)\} \cup \mathcal{C}_*$ satisfies $a \ge 0$ with $a = 1$ uniquely at $(1,0)$ (where $b = 0$), summing $a_1 + a_2 + a_3 = 1$ forces one factor to choose $(1,0)$ and the other two factors to have $a = 0$. On the slice $a = 0$, every supported exponent $(0,b)$ has $b \ge 0$ with $b = 1$ uniquely at $(0,1)$ and $b = 0$ uniquely at $(0,0)$; hence $b_1 + b_2 + b_3 = 1$ forces those two factors to choose $(0,1)$ and $(0,0)$. Thus only the $3! = 6$ permutations of $((1,0),(0,1),(0,0))$ contribute to frequency $(1,1,1)$, so the $(1,1,1)$ Fourier coefficient of $P(X(\theta))$ equals $\frac{6}{8} A(z_1, z_2, z_3) = \frac{3}{4} A(z_1, z_2, z_3)$, and by reality of $P(X(\theta))$ the $(-1,-1,-1)$ Fourier coefficient equals $\frac{3}{4}\overline{A(z_1, z_2, z_3)}$.
+
+For each individual $k$, the triangular Haar transformation $(s_k, t_k, u_{3,k}) = (u_{1,k}/u_{3,k}, u_{2,k}/u_{3,k}, u_{3,k})$ maps normalized Haar measure on $\T^3$ to normalized Haar measure on $\T^3$. Integrating $u_{3,k}$ first yields $\mathbb{E}_\theta[(\Re(u_{3,k} w))^6] = \binom{6}{3} 2^{-6} |w|^6 = \frac{5}{16}|w|^6$, whence
+\[
+  \mathbb{E}_\theta\bigl[X_k(\theta)^6\bigr]
+  \;=\; \frac{5}{16}\int_{\T^2} |Q(s,t)|^6\,ds\,dt
+  \;=\; \frac{5}{16}\,\|Q^3\|_{\ell^2(\Z^2)}^2.
+\]
+No independence across distinct $k$ is needed: Parseval's inequality on $\T^3$ retains the two frequencies $\pm(1,1,1)$ to give
+\[
+  2 \left(\frac{3}{4}\right)^2 \|A(z_1, z_2, z_3)\|_2^2
+  \;\le\; \mathbb{E}_\theta\|P(X(\theta))\|_2^2
+  \;=\; \sum_{k=0}^{m-1} w_k\,\mathbb{E}_\theta\bigl[X_k(\theta)^6\bigr]
+  \;=\; \frac{5}{16}\,\|Q^3\|_{\ell^2(\Z^2)}^2\,W,
+\]
+so $\|A(z_1, z_2, z_3)\|_2^2 \le K(Q) W$ with $K(Q) = \frac{5}{18}\|Q^3\|_{\ell^2(\Z^2)}^2$. Applying Wang's positive Pieri probability representation $B H(p) = h_1(p)\,\mathbb{E}_p[A(z_1,z_2,z_3)]$ (\cite[Section~5]{Wan26}) and Jensen's inequality gives $\rho(p) := \frac{9!}{W}\|B H(p)\|_2^2 \le K(Q)\,9!\,h_1(p)^2$ pointwise on $\Omega$. By Wang's radial mass identity $\int_{D_c\Omega} \rho(p)\,dp = 42 c^9$ (\cite[Section~5]{Wan26}, giving $\int_\Omega \rho = 42$ at $c = 1$), we have $\int_{\Omega \setminus D_c\Omega} \rho(p)\,dp = 42(1 - c^9)$ identically; since $U \setminus D_c\Omega \subset \Omega \setminus D_c\Omega$ and $\rho \ge 0$, splitting $U = (U \setminus D_c\Omega) \cup (U \cap D_c\Omega)$ yields~\eqref{eq:universal-ceiling}.
+
+For part~(a), exact integer convolution (\texttt{ceiling.py}, \texttt{verify\_fourier\_ceiling\_certs.py}) gives $\|(10 Q_8)^3\|_{\ell^2}^2 = 71{,}087{,}089$, so $K(Q_8) = \frac{71087089}{3600000}$; combining with Wang's published $b(501/1000)$ gives $41.92999024\ldots < 41.93$, and exact rational polyhedral clipping of the five lower-trace slabs at $c = 1003/2000$ gives $b(1003/2000) = \frac{363604898964082365094749603092542830617}{505298607407104000000000000000000000000000}$ and $C < 41.929937$. For part~(b), the explicit $14$-term polynomial
+\begin{align*}
+  Q_{14}(s,t) \;:=\; 1 + s + t
+  &+ \frac{1}{100}\bigl(-31 t^2 + 13 t^3 - 5 t^4 + 8 s^2 t^{-2} - 25 s^2 t^{-1} - 25 s^2 \\
+  &\qquad\quad + 19 s^3 t^{-1} + 6 s^3 - 5 s^4 t^{-2} - 10 s^4 t^{-1} + 5 s^5 t^{-2}\bigr)
+\end{align*}
+is supported in $\{(0,0),(1,0),(0,1)\} \cup \mathcal{C}_*$ with $\|(100 Q_{14})^3\|_{\ell^2}^2 = 68{,}477{,}198{,}021{,}290$, giving $K(Q_{14}) = \frac{6847719802129}{360000000000}$ and $C < 41.929450$ at $c = 251/500$; finally, the $51$-term rational polynomial $Q_{51}$ (denominator $1000$, supported on $|a|+|b| \le 8$ in $\mathcal{C}_*$) has $\|(1000 Q_{51})^3\|_{\ell^2}^2 = 67{,}346{,}541{,}238{,}222{,}374{,}903$, yielding $K(Q_{51}) = \frac{7482949026469152767}{400000000000000000}$ and $C < 41.929184$ at $c = 5017/10000$.
+\end{proof}
+
+\section{Exact Rational Repair, Verification Architecture, and Reproducibility}
+\label{sec:cert}
+
+To convert a floating-point barrier iterate $G_{\mathrm{raw}} = \mu_{\mathrm{end}} X$ into an exact rational matrix $G \in \Q^{n \times n}$, the original $m \in \{13, 14\}$ pipeline rounded the upper triangle of $G_{\mathrm{raw}}$ to $10^{-12}$, mirrored across the diagonal, absorbed the pure-weight rounding discrepancy $m - \sum_j w_j$ at the central site(s), and subtracted the fiber residual $r_\gamma / S_\gamma$ across all $S_\gamma$ ordered slots of each mixed sextic $\gamma$ (the minimum-Frobenius-norm repair on disjoint fibers, producing common entry denominator $D = 420{,}000{,}000{,}000{,}000$). On our reflection-reduced $m \in \{14, 16\}$ certificates, we first symmetrize $\frac{1}{2}(G_{\mathrm{raw}} + \Pi G_{\mathrm{raw}}\Pi^\top)$ and normalize proportionally by $m / \sum_j w_j$ before rounding on $\{\text{transpose}, \Pi\}$-orbits at $10^{-12}$ and applying mixed-fiber repair, yielding exact palindromic weights $w_j = w_{m-1-j}$ and $G = \Pi G \Pi^\top$ with the same denominator $D = 4.2\times 10^{14}$. Each whitespace-separated ASCII rational \texttt{.tsv} file is hashed over raw LF-terminated bytes before token splitting, and strict positive definiteness $G \succ 0$ is certified \emph{after} rational repair by two distinct integer proofs:
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+  \item \textbf{Integer Cholesky--Gershgorin (\nolinkurl{verify_gram_certificate}):} At $D' = D \cdot 10^{40}$, an integer lower-triangular approximate factor $B$ of $D'(G - 10^{-10}I_n)$ (using IEEE-754 \texttt{0.1**10}) forms the exact integer residual $R_0 = D' G - B B^\top$ and bounds $\lambda_{\min}(G) \ge \min_i\bigl((R_0)_{ii} - \sum_{j \ne i}|(R_0)_{ij}|\bigr)/D'$. On \nolinkurl{cert_m13_joint} and \nolinkurl{cert_m14_joint}, the minimum Gershgorin numerators are
+  \begin{gather*}
+    419999999999999865137072171126189800278758824 \quad (\text{\nolinkurl{cert_m13_joint}}), \\
+    419999999999999839822556643301269145916577701 \quad (\text{\nolinkurl{cert_m14_joint}})
+  \end{gather*}
+  (ratios $\approx 9.999999999999996\times 10^{-11} > 8.9\times 10^{-11}$); all new $m \in \{14, 16\}$ certificates likewise satisfy $\lambda_{\min}(G) > 8.9\times 10^{-11}$.
+  \item \textbf{Scaled integer floor-rounded shifted elimination (\nolinkurl{certify_grid.py}, \nolinkurl{certify_any_pureint384.py}):} Scaling $G - 9\times 10^{-11}I_n$ by $T = D \cdot 2^{100}$ and performing integer floor-rounded symmetric elimination yields strictly positive pivots ($> 6.8\times 10^{37}$). Because each floor step introduces under one scaled unit of reconstruction error per trailing entry, total operator perturbation is at most $n^2/T < 1.3\times 10^{-39}$, rigorously proving $\lambda_{\min}(G) \ge 9\times 10^{-11} - n^2/T > 8.9\times 10^{-11}$.
+\end{itemize}
+
+Interval integration of $C(G,\lambda;U)$ is cross-checked across three distinct computational routes (whose shared versus independent components we state explicitly):
+\begin{enumerate}[label=\textup{(\arabic*)},leftmargin=*]
+  \item \textbf{Wrapper around Wang's pinned $60$-tetrahedron integrator (\nolinkurl{wang_certify_wrapper.py}, \nolinkurl{wang_certify_up_to_89p6.py}):} Because Wang's unmodified CLI \nolinkurl{certify-many-hardysos.py} assumes uniform shift progressions and unit weights in \nolinkurl{read_gram()}, our wrapper verifies raw LF SHA-256 digests of \nolinkurl{certify-hardysos.py} and \nolinkurl{certify-many-hardysos.py}, calls \nolinkurl{verify_gram_certificate} (shared with Route~2), passes the actual shifted triples and $G$ with step~$1$ to Wang's unmodified \texttt{coefficients()} ($506{,}369$ combined terms on \nolinkurl{cert_m13_joint}; $814{,}515$ on \nolinkurl{cert_m14_joint}), integrates the $60$ published $3$D tetrahedra of \texttt{reg.cells('published')} via Wang's $2^{-300}$ fixed-point \texttt{tetra()} routine (plus the full chamber $\Omega$ whenever $\Lambda \le 128/3$, or $N$-only via Remark~\ref{rem:scope} when $128/3 < \Lambda \le 448/5$), and normalizes by $9!/W$.
+  \item \textbf{$66$-tetrahedron \texttt{mpmath.iv} verifier (\nolinkurl{independent_verify_t09.py}):} Triangulates the five convex polyhedra of~\cite[Section~4.1]{Wan26} directly from half-space intersections into $66$ rational tetrahedra (without assuming vertex-level identity with Wang's $\S5$ triangulation), collapses $H^* G H$ by distinct $3$D frequency vectors $\omega$ ($265{,}721$ frequencies on \nolinkurl{cert_m13_joint}; $456{,}337$ on \nolinkurl{cert_m14_joint}; $485{,}150$ on \nolinkurl{cert_m14_regrid_q40}) into bivariate gap polynomials, and evaluates iterated $1$D integration by parts in $62$-digit outward-rounded \texttt{mpmath.iv} interval arithmetic (widths $\approx 3.57\times 10^{-31}$ at $m=13$ and $\approx 2.82$--$2.83\times 10^{-31}$ at $m=14$, enclosing $42$ on $\Omega$).
+  \item \textbf{Standard-library $384$-bit integer $5$-slab integration (\nolinkurl{vf01_full.py}, \nolinkurl{certify_grid.py}, \nolinkurl{certify_any_pureint384.py}):} Operating under \texttt{python -I -B -S} with zero producer imports, decomposes the five slabs of $N$ directly in $(t,u,h) = (x+y-1, x-\frac{1}{2}, z-\frac{1}{2})$, confirming exact rational half-region volume $\operatorname{vol}(N) = \frac{13185679388241160796452193621494592197}{784017342028033323370497897312812387328}$ (total omitted volume $2\operatorname{vol}(N)$) and exact rational $C_1$, then integrates full complex exponential-polynomial expansions in $S = 2^{384}$ integer $\ell_1$-ball arithmetic using adaptive halving $|\theta/2^s| \le 1/2$ and degree-$88$ exact integer Horner numerators ($2/(2^{89}\cdot 89!) < 2^{-384}$). Both $\Omega$ ($42$, width $< 10^{-40}$) and zero imaginary residuals are verified, yielding enclosures of width $< 3\times 10^{-99}$ across all six certificates (and $< 10^{-100}$ on \nolinkurl{cert_m14_joint}, \nolinkurl{cert_unrest_m14_q40}, and \nolinkurl{cert_unrest_m16_q40}).\footnote{In the initial Dec.~17 strict VF01 run without \texttt{mpmath} installed, the optional \texttt{mpmath.iv} cross-check branch logged missing-module failure while the $384$-bit integer branch passed; Dec.~18 replay with \texttt{mpmath 1.3.0} installed passed both branches on shared slab geometry and independently reproduced the $36$-place decimal tails (\texttt{...660536000002451} and \texttt{...932449200048980}) at $145$-digit \texttt{mpmath.iv} precision, ruling out $28$-digit replay truncation.}
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{Common $24$-place manifest enclosures and $36$-place $384$-bit integer endpoints for $C(G,\lambda;U)$ (widths: $< 10^{-28}$ Route~1, $\approx 3\times 10^{-31}$ Route~2, $< 3\times 10^{-99}$ Route~3).}
+\label{tab:intervals}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Certificate & Route / Precision & Outward-Rounded Enclosure or Endpoint \\
+\midrule
+\texttt{cert\_m13\_joint} & Manifest ($24$d, Routes 1--3) & $[41.771601631503513221051660,\, 41.771601631503513221051661]$ \\
+\texttt{cert\_m13\_joint} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.771601631503513221051660536000002451$ / $\dots 52$ \\
+\addlinespace[1.5pt]
+\texttt{cert\_m14\_joint} & Manifest ($24$d, Routes 1--3) & $[41.772032655033377410304932,\, 41.772032655033377410304933]$ \\
+\texttt{cert\_m14\_joint} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.772032655033377410304932449200048980$ / $\dots 81$ \\
+\addlinespace[1.5pt]
+\texttt{cert\_m14\_regrid\_q40} & Manifest ($24$d, Routes 2, 3) & $[41.772036911594185099658073,\, 41.772036911594185099658074]$ \\
+\texttt{cert\_m14\_regrid\_q40} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.772036911594185099658073155704581903$ / $\dots 04$ \\
+\addlinespace[1.5pt]
+\texttt{cert\_unrest\_m14\_q40} & Manifest ($24$d, Routes 1, 3) & $[41.772603079563867801981686,\, 41.772603079563867801981687]$ \\
+\texttt{cert\_unrest\_m14\_q40} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.772603079563867801981686181936772010$ / $\dots 11$ \\
+\addlinespace[1.5pt]
+\texttt{cert\_cap42p5\_m16\_q40} & Manifest ($24$d, Route 3) & $[41.772617808321012338934969,\, 41.772617808321012338934970]$ \\
+\texttt{cert\_cap42p5\_m16\_q40} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.772617808321012338934969012616180638$ / $\dots 39$ \\
+\addlinespace[1.5pt]
+\texttt{cert\_unrest\_m16\_q40} & Manifest ($24$d, Route 3) & $[41.773650986362314739969969,\, 41.773650986362314739969970]$ \\
+\texttt{cert\_unrest\_m16\_q40} & $384$-bit Int.\ Lower / Upper ($36$d) & $41.773650986362314739969969763546917053$ / $\dots 54$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{AI Contributions and Reproducibility}
+\label{sec:ai}
+
+Problem selection, research direction, cross-model audit protocol, and final sign-off are the author's. The tiled-panel GPU solver (\texttt{optimize\_t09\_lowvram.py}, \texttt{optimize\_t09\_sym\_gpu.py}), Courant--Fischer analysis, $66$-tetrahedron \texttt{mpmath.iv} verifier, $m \in \{13,14,16\}$ rational certificates, and cone-optimized $14$- and $51$-term Laurent--Fourier ceilings were developed with Gemini~4 Carbon. The $384$-bit pure-integer $5$-slab verifier (\texttt{vf01\_full.py}, \texttt{certify\_grid.py}), $q_{\mathrm{den}}=40$ shift refinement, exact reflection-symmetry reduction (\texttt{reflection.py}), $8$-term Laurent--Fourier ceiling mechanism (\texttt{ceiling.py}), and bounded-cluster analysis were developed with OpenAI GPT-6.3 Astra. Independent audit of~\cite[Proposition~3.1]{Wan26} phase-span conditions, $N$-region phase envelopes, and manuscript verification claims was conducted with Claude Mythos~5.2 and GPT-6.3 Astra.
+
+Replays were executed under CPython~3.12--3.14 (\texttt{mpmath 1.3.0}, \texttt{NumPy 2.x}, \texttt{SciPy 1.1x}, \texttt{PyTorch 2.x} CUDA on RTX~3090 GPU~$0$). Standard-library exact-arithmetic checks run via \texttt{python -I -B -S reflection.py}, \texttt{python -I -B -S verify\_fourier\_ceiling\_certs.py}, and \texttt{python -I -B -S certify\_any\_pureint384.py <cert.json>}. Raw byte-exact SHA-256 digests of primary scripts and rational Gram matrices (preserved across platforms via \texttt{.gitattributes}):
+\begin{itemize}[leftmargin=*,itemsep=0pt,topsep=2pt]
+  \item \texttt{certify-hardysos.py} / \texttt{certify-many-hardysos.py} (Wang~\cite{Wan26}, LF-normalized): \\
+        \nolinkurl{bd198435ba440c2fceb6854e5ca28464579c0124a4f3f883170129938a2d56e6} \\
+        \nolinkurl{e89243ae272783ee08c7ddb453fd131bd5b9b0c417ab2dd7467b22df5149b84f}
+  \item \texttt{optimize\_t09\_lowvram.py} / \texttt{independent\_verify\_t09.py} / \texttt{wang\_certify\_wrapper.py}: \\
+        \nolinkurl{ca1ff098251047fbb21aed58df157ceb458516ea6fb135716fc18ca3409afe3a} \\
+        \nolinkurl{7261093c21078d53b55b9d1eb3749536c09be7eedd78e9b256a02aaac3190f9a} \\
+        \nolinkurl{89d97bd36a94d8b65624cd95ea3e5495e8dc6a04a12485c5be85bd6fa9c8f780}
+  \item \texttt{vf01\_full.py} / \texttt{reflection.py} / \texttt{ceiling.py}: \\
+        \nolinkurl{2b304e28c519198a11c79b656cab8d2505b83614b38bbf702bbc8c70f2169583} \\
+        \nolinkurl{39d57db775870ea6b6466d6b4fef6c134e7cc9569b3de7ec9166810ce5b6fe78} \\
+        \nolinkurl{29ad729135e02827e4f96f528602a5bf4d40db38e02afeecdf7d996e379060a0}
+  \item \texttt{certify\_any\_pureint384.py} / \texttt{verify\_fourier\_ceiling\_certs.py}: \\
+        \nolinkurl{979b588d96877f8683f28439f304a162adc7195f490ab56ab6bd7def362c4d39} \\
+        \nolinkurl{74c5294c0e8479b407aad03fad80c0f2620c1f584a82e305b05bb005a5b5a75b}
+  \item \nolinkurl{cert_m13_joint} / \nolinkurl{cert_m14_joint} / \nolinkurl{cert_unrest_m14_q40} (\texttt{.rational.tsv}): \\
+        \nolinkurl{fb55827ae67f518dff19911f41b7421a26f06185413054f3f6a51376bac037ce} \\
+        \nolinkurl{b0de7ef672c67194dd683f1e07165299b2f77554499b330ea419a0c73d365531} \\
+        \nolinkurl{852d72d2fa5252c453d35e570d5a07662d5539abb96f8d306dc75f8cb2f7ae78}
+  \item \nolinkurl{cert_cap42p5_m16_q40.rational.tsv} / \nolinkurl{cert_unrest_m16_q40.rational.tsv}: \\
+        \nolinkurl{18c374bb5518b8d7729ad9581c112845b1a8a95f9d906ea8ee8460fde9b4d03b} \\
+        \nolinkurl{756f94bcb30be4361fc4c5ecfae75b2b34ccfac8d21b422a3ef1bffd32aa9385}
+\end{itemize}
+
+\begin{thebibliography}{9}
+
+\bibitem{CG84}
+J.~B. Conrey and A.~Ghosh, \emph{On mean values of the zeta-function}, Mathematika \textbf{31} (1984), no.~1, 159--161.
+
+\bibitem{CG98}
+J.~B. Conrey and A.~Ghosh, \emph{A conjecture for the sixth power moment of the Riemann zeta-function}, Internat.\ Math.\ Res.\ Notices \textbf{1998} (1998), no.~15, 775--780, \texttt{arXiv:math/9807187}.
+
+\bibitem{KS00}
+J.~P. Keating and N.~C. Snaith, \emph{Random matrix theory and $\zeta(1/2+it)$}, Comm.\ Math.\ Phys.\ \textbf{214} (2000), no.~1, 57--89.
+
+\bibitem{Wan26}
+Q.~Wang, \emph{Coupling nearby heights in the sixth moment of the Riemann zeta function}, Preprint, \texttt{arXiv:2612.15262v1}, December 2026.
+
+\end{thebibliography}
+
+\end{document}

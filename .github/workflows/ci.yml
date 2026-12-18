@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  fast-checks:
+    name: SHA-256 manifest, reflection & zero-float Fourier ceilings
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify SHA256SUMS and zero-float standard-library theorems
+        run: |
+          sha256sum -c SHA256SUMS
+          python -I -B -S verifiers/verify_fourier_ceiling_certs.py
+          python -I -B -S verifiers/ceiling.py
+          python -I -B -S verifiers/reflection.py
+
+  pureint384-certs:
+    name: 384-bit pure-integer SOS certification (${{ matrix.cert }})
+    needs: fast-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        cert:
+          - cert_m13_joint.json
+          - cert_m14_joint.json
+          - cert_m14_regrid_q40.json
+          - cert_unrest_m14_q40.json
+          - cert_cap42p5_m16_q40.json
+          - cert_unrest_m16_q40.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Certify ${{ matrix.cert }} under python -I -B -S
+        run: |
+          python -I -B -S verifiers/certify_any_pureint384.py "certificates/${{ matrix.cert }}"
